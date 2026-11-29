@@ -975,3 +975,60 @@ body.dark-mode .bgm-widget.bgm-off {
     width: 100%;
   }
 }}
+
+/* ================= TOMBOL SUARA PADA KUIS (TTS SOAL & OPSI) ================= */
+.quiz-question {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+}
+
+.quiz-question-label {
+  flex: 1;
+}
+
+.quiz-opt-btn {
+  justify-content: space-between;
+}
+
+.quiz-opt-content {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex: 1;
+}
+
+.btn-quiz-speak {
+  background: var(--accent);
+  color: #ffffff;
+  border: none;
+  border-radius: 12px;
+  width: 38px;
+  height: 38px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 1.05rem;
+  cursor: pointer;
+  box-shadow: 0 3px 0 var(--accent-border);
+  flex-shrink: 0;
+  transition: transform 0.1s ease, background-color 0.2s ease;
+}
+
+.btn-quiz-speak.opt-speak {
+  width: 34px;
+  height: 34px;
+  font-size: 0.95rem;
+  border-radius: 10px;
+}
+
+.btn-quiz-speak:active {
+  transform: translateY(2px);
+  box-shadow: 0 1px 0 var(--accent-border);
+}
+
+.btn-quiz-speak.speaking {
+  background: #ff9600;
+  box-shadow: 0 3px 0 #cc7800;
+  animation: pulseBtn 0.8s infinite alternate;
+}
