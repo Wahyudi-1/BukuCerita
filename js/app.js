@@ -649,7 +649,6 @@ function toggleBgm() {
   }
 }
 
-// Ganti bagian event listener BGM di app.js dengan kode berikut:
 if (btnBgmToggle) {
   btnBgmToggle.onclick = (e) => {
     // Pada ponsel, buka/tutup balon slider melayang saat tombol diketuk
@@ -699,7 +698,7 @@ window.addEventListener('pointerdown', () => {
 }, { once: true });
 
 // ================================================================
-// 13. FITUR CEK UPDATE CERITA (PWA SINKRONISASI AKTIF)
+// 13. FITUR REFRESH & SINKRONISASI DATA TERBARU
 // ================================================================
 
 function notifyUserOfUpdate(worker) {
@@ -711,70 +710,45 @@ function notifyUserOfUpdate(worker) {
 
 async function checkForAppUpdate() {
   if (!navigator.onLine) {
-    alert("⚠️ Kamu sedang offline. Sambungkan gawai ke internet untuk mengecek cerita baru.");
+    alert("⚠️ Kamu sedang offline. Sambungkan gawai ke internet untuk memuat cerita terbaru.");
     return;
   }
 
   if (btnCheckUpdate) btnCheckUpdate.classList.add('checking');
 
-  if (!('serviceWorker' in navigator)) {
-    setTimeout(() => {
-      if (btnCheckUpdate) btnCheckUpdate.classList.remove('checking');
-      window.location.reload();
-    }, 1000);
-    return;
-  }
-
   try {
-    if (!swRegistration) {
-      swRegistration = await navigator.serviceWorker.getRegistration();
+    // 1. Uji koneksi langsung ke server (bypass cache browser)
+    const response = await fetch(`./index.html?t=${Date.now()}`, {
+      method: 'GET',
+      cache: 'no-store'
+    });
+
+    if (!response.ok) {
+      throw new Error(`HTTP error: ${response.status}`);
     }
 
-    if (!swRegistration) {
-      setTimeout(() => {
-        if (btnCheckUpdate) btnCheckUpdate.classList.remove('checking');
-        window.location.reload();
-      }, 1000);
-      return;
-    }
-
-    if (swRegistration.waiting) {
-      if (btnCheckUpdate) btnCheckUpdate.classList.remove('checking');
-      notifyUserOfUpdate(swRegistration.waiting);
-      return;
-    }
-
-    let updateFound = false;
-
-    const updateHandler = () => {
-      updateFound = true;
-      const worker = swRegistration.installing;
-      if (worker) {
-        worker.addEventListener('statechange', () => {
-          if (worker.state === 'installed') {
-            if (btnCheckUpdate) btnCheckUpdate.classList.remove('checking');
-            notifyUserOfUpdate(worker);
+    // 2. Periksa pembaruan Service Worker secara senyap (tidak menggagalkan refresh jika error)
+    if ('serviceWorker' in navigator) {
+      try {
+        const reg = swRegistration || await navigator.serviceWorker.getRegistration();
+        if (reg) {
+          await reg.update();
+          if (reg.waiting) {
+            reg.waiting.postMessage({ type: 'SKIP_WAITING' });
           }
-        });
+        }
+      } catch (swErr) {
+        console.warn('[SW] Info pembaruan SW dilewati:', swErr);
       }
-    };
+    }
 
-    swRegistration.addEventListener('updatefound', updateHandler, { once: true });
-    await swRegistration.update();
-
-    setTimeout(() => {
-      swRegistration.removeEventListener('updatefound', updateHandler);
-      if (btnCheckUpdate) btnCheckUpdate.classList.remove('checking');
-
-      if (!updateFound && !swRegistration.waiting && !swRegistration.installing) {
-        alert("✨ Koleksi cerita sudah versi terbaru!\nBelum ada cerita baru atau pembaruan saat ini.");
-      }
-    }, 2400);
+    // 3. Langsung refresh halaman agar Network-First menarik kode & cerita terbaru
+    window.location.reload();
 
   } catch (err) {
-    console.error("Gagal memeriksa update:", err);
+    console.error("Gagal memeriksa pembaruan:", err);
     if (btnCheckUpdate) btnCheckUpdate.classList.remove('checking');
-    alert("⚠️ Gagal terhubung ke server. Pastikan sambungan internet stabil.");
+    alert("⚠️ Tidak dapat menjangkau server saat ini. Coba beberapa saat lagi.");
   }
 }
 
@@ -885,7 +859,7 @@ function openCalibrationModal() {
         statusText.style.color = '#b91c1c';
       } else {
         statusText.textContent = '🎯 Sinkron Standar';
-        statusText.color = 'var(--text-sub)';
+        statusText.style.color = 'var(--text-sub)';
       }
     };
 
