@@ -3,7 +3,7 @@
  * APP.JS - MESIN BUKU CERITA INTERAKTIF TERLENGKAP
  * (OFFLINE DOWNLOADER, RANDOM QUESTION BANK, SHUFFLED OPTIONS,
  *  HIGH-PRECISION 60FPS KARAOKE, TIMING OFFSET CALIBRATION,
- *  TTS WITH GRACEFUL FALLBACK GUIDE, QUIZ TTS READER,
+ *  TTS WITH GRACEFUL FALLBACK GUIDE, AUTO-BILINGUAL QUIZ TTS,
  *  PWA 1-CLICK UPDATE SYNC, SMOOTH FADE IN/OUT BGM & VOLUME SLIDER)
  * ================================================================
  */
@@ -1402,7 +1402,7 @@ btnNext.onclick = handleNextAction;
 btnPrev.onclick = () => { if (currentPage > 0) turnPage('prev'); };
 
 // ================================================================
-// 24. MESIN KUIS PEMAHAMAN (BANK SOAL, PILIHAN TERACAK & SPEAKER TTS)
+// 24. MESIN KUIS PEMAHAMAN (BANK SOAL, PEMISAH BILINGUAL OTOMATIS & TTS)
 // ================================================================
 
 function shuffleArray(array) {
@@ -1414,15 +1414,37 @@ function shuffleArray(array) {
   return arr;
 }
 
+// Pemisah otomatis format gabungan "Teks Indonesia (English Text)"
+function extractBilingualQuizText(rawText, lang, isBilingualStory) {
+  if (!rawText || typeof rawText !== 'string') return '';
+  if (!isBilingualStory) return rawText.trim();
+
+  const match = rawText.match(/^(.*?)\s*\(([^()]+)\)\s*$/);
+  if (match) {
+    const idPart = match[1].trim();
+    const enPart = match[2].trim();
+    if (idPart && enPart) {
+      return lang === 'en' ? enPart : idPart;
+    }
+  }
+  return rawText.trim();
+}
+
 function prepareRandomizedQuiz(story, maxQuestions = 4) {
   if (!story.quiz || !Array.isArray(story.quiz) || story.quiz.length === 0) return [];
 
+  const isBilingualStory = story.pages && story.pages.some(p => p.text_id && p.text);
   const shuffledPool = shuffleArray(story.quiz);
   const selectedPool = shuffledPool.slice(0, Math.min(maxQuestions, shuffledPool.length));
 
   return selectedPool.map(item => {
-    const activeQ = (currentStoryLang === 'id' && item.q_id) ? item.q_id : item.q;
-    const activeOpts = (currentStoryLang === 'id' && Array.isArray(item.options_id)) ? item.options_id : item.options;
+    const activeQ = (currentStoryLang === 'id' && item.q_id)
+      ? item.q_id
+      : extractBilingualQuizText(item.q, currentStoryLang, isBilingualStory);
+
+    const activeOpts = (currentStoryLang === 'id' && Array.isArray(item.options_id))
+      ? item.options_id
+      : item.options.map(opt => extractBilingualQuizText(opt, currentStoryLang, isBilingualStory));
 
     const correctAnswerText = activeOpts[item.answer];
     const shuffledOptions = shuffleArray(activeOpts);
