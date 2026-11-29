@@ -3,8 +3,8 @@
  * APP.JS - MESIN BUKU CERITA INTERAKTIF TERLENGKAP
  * (OFFLINE DOWNLOADER, RANDOM QUESTION BANK, SHUFFLED OPTIONS,
  *  HIGH-PRECISION 60FPS KARAOKE, TIMING OFFSET CALIBRATION,
- *  TTS WITH GRACEFUL FALLBACK GUIDE, PWA 1-CLICK UPDATE SYNC,
- *  SMOOTH FADE IN/OUT BGM & VOLUME SLIDER)
+ *  TTS WITH GRACEFUL FALLBACK GUIDE, QUIZ TTS READER,
+ *  PWA 1-CLICK UPDATE SYNC, SMOOTH FADE IN/OUT BGM & VOLUME SLIDER)
  * ================================================================
  */
 
@@ -651,7 +651,6 @@ function toggleBgm() {
 
 if (btnBgmToggle) {
   btnBgmToggle.onclick = (e) => {
-    // Pada ponsel, buka/tutup balon slider melayang saat tombol diketuk
     if (window.innerWidth <= 600 && bgmWidget) {
       bgmWidget.classList.toggle('show-slider');
     }
@@ -659,7 +658,6 @@ if (btnBgmToggle) {
   };
 }
 
-// Tutup balon slider otomatis jika pengguna menyentuh area luar di HP
 document.addEventListener('pointerdown', (e) => {
   if (bgmWidget && !bgmWidget.contains(e.target)) {
     bgmWidget.classList.remove('show-slider');
@@ -690,7 +688,6 @@ if (bgmVolumeSlider) {
   };
 }
 
-// Buka kunci autoplay peramban pada interaksi pertama pengguna
 window.addEventListener('pointerdown', () => {
   if (isBgmEnabled && bgmAudio && bgmAudio.paused) {
     playBgm(true);
@@ -717,7 +714,6 @@ async function checkForAppUpdate() {
   if (btnCheckUpdate) btnCheckUpdate.classList.add('checking');
 
   try {
-    // 1. Uji koneksi langsung ke server (bypass cache browser)
     const response = await fetch(`./index.html?t=${Date.now()}`, {
       method: 'GET',
       cache: 'no-store'
@@ -727,7 +723,6 @@ async function checkForAppUpdate() {
       throw new Error(`HTTP error: ${response.status}`);
     }
 
-    // 2. Periksa pembaruan Service Worker secara senyap (tidak menggagalkan refresh jika error)
     if ('serviceWorker' in navigator) {
       try {
         const reg = swRegistration || await navigator.serviceWorker.getRegistration();
@@ -742,7 +737,6 @@ async function checkForAppUpdate() {
       }
     }
 
-    // 3. Langsung refresh halaman agar Network-First menarik kode & cerita terbaru
     window.location.reload();
 
   } catch (err) {
@@ -930,7 +924,13 @@ if (btnLangToggle) {
   btnLangToggle.onclick = () => {
     currentStoryLang = (currentStoryLang === 'en') ? 'id' : 'en';
     updateLangToggleUI();
-    renderStoryPageContent(currentPage, isAutoPlay);
+    if (inQuizMode) {
+      if ('speechSynthesis' in window) window.speechSynthesis.cancel();
+      activeQuizQuestions = prepareRandomizedQuiz(currentStory, QUIZ_QUESTION_COUNT);
+      renderQuizQuestion();
+    } else {
+      renderStoryPageContent(currentPage, isAutoPlay);
+    }
   };
 }
 
@@ -947,7 +947,6 @@ function openStory(story) {
   currentPage = 0; 
   inQuizMode = false;
 
-  // Hentikan musik latar dengan fade out halus agar tidak bertabrakan dengan cerita
   pauseBgm(true);
   
   const theme = story.highlightTheme || {
@@ -1007,7 +1006,6 @@ function returnToHome() {
   currentStory = null; 
   renderHomeShelf();
 
-  // Nyalakan kembali musik latar dengan transisi fade in lembut
   if (isBgmEnabled) {
     playBgm(true);
   }
@@ -1157,7 +1155,7 @@ function turnPage(direction) {
 }
 
 // ================================================================
-// 21. SUARA KATA (TTS DENGAN DETEKSI & GRACEFUL FALLBACK)
+// 21. SUARA KATA & PEMBACA KUIS (TTS DENGAN GRACEFUL FALLBACK)
 // ================================================================
 
 function showVoiceInstallGuideModal() {
@@ -1175,7 +1173,7 @@ function showVoiceInstallGuideModal() {
           <button id="btnCloseVoiceGuideModal" class="btn-calib-close">✕</button>
         </div>
         <p style="font-size: 0.88rem; color: var(--text); line-height: 1.5; margin-top: 6px;">
-          Gawai ini belum memiliki data suara <strong>Bahasa Indonesia</strong> pada sistemnya, sehingga suara kata ditiadakan sementara agar tidak salah lafal (berlogat asing).
+          Gawai ini belum memiliki data suara <strong>Bahasa Indonesia</strong> pada sistemnya, sehingga pembacaan teks ditiadakan sementara agar tidak salah lafal (berlogat asing).
         </p>
         <div style="background: var(--option-bg); border: 1.5px solid var(--border); border-radius: 12px; padding: 10px 14px; font-size: 0.82rem; line-height: 1.6; margin: 6px 0;">
           <strong>Cara mudah mengaktifkannya (Android / Tablet):</strong>
@@ -1239,6 +1237,42 @@ function speakWord(word, element) {
     element.classList.add('speaking');
     utterance.onend = () => element.classList.remove('speaking');
     utterance.onerror = () => element.classList.remove('speaking');
+  }
+
+  window.speechSynthesis.speak(utterance);
+}
+
+// Membacakan Soal & Pilihan Jawaban Kuis sesuai Bahasa Aktif
+function speakQuizText(text, btnElement) {
+  if (!('speechSynthesis' in window)) {
+    showVoiceInstallGuideModal();
+    return;
+  }
+
+  window.speechSynthesis.cancel();
+  document.querySelectorAll('.btn-quiz-speak.speaking').forEach(el => el.classList.remove('speaking'));
+
+  const targetLang = getActiveLanguage();
+  const matchedVoice = getBestVoiceForLang(targetLang);
+
+  if (targetLang.startsWith('id') && !matchedVoice) {
+    showVoiceInstallGuideModal();
+    return;
+  }
+
+  const cleanText = (text || '').trim();
+  if (!cleanText) return;
+
+  const utterance = new SpeechSynthesisUtterance(cleanText);
+  utterance.lang = matchedVoice ? matchedVoice.lang : targetLang;
+  if (matchedVoice) utterance.voice = matchedVoice;
+  utterance.rate = ttsSpeed;
+  utterance.pitch = 1.0;
+
+  if (btnElement) {
+    btnElement.classList.add('speaking');
+    utterance.onend = () => btnElement.classList.remove('speaking');
+    utterance.onerror = () => btnElement.classList.remove('speaking');
   }
 
   window.speechSynthesis.speak(utterance);
@@ -1368,7 +1402,7 @@ btnNext.onclick = handleNextAction;
 btnPrev.onclick = () => { if (currentPage > 0) turnPage('prev'); };
 
 // ================================================================
-// 24. MESIN KUIS PEMAHAMAN (BANK SOAL & PILIHAN JAWABAN TERACAK)
+// 24. MESIN KUIS PEMAHAMAN (BANK SOAL, PILIHAN TERACAK & SPEAKER TTS)
 // ================================================================
 
 function shuffleArray(array) {
@@ -1387,12 +1421,15 @@ function prepareRandomizedQuiz(story, maxQuestions = 4) {
   const selectedPool = shuffledPool.slice(0, Math.min(maxQuestions, shuffledPool.length));
 
   return selectedPool.map(item => {
-    const correctAnswerText = item.options[item.answer];
-    const shuffledOptions = shuffleArray(item.options);
+    const activeQ = (currentStoryLang === 'id' && item.q_id) ? item.q_id : item.q;
+    const activeOpts = (currentStoryLang === 'id' && Array.isArray(item.options_id)) ? item.options_id : item.options;
+
+    const correctAnswerText = activeOpts[item.answer];
+    const shuffledOptions = shuffleArray(activeOpts);
     const newCorrectIndex = shuffledOptions.indexOf(correctAnswerText);
 
     return {
-      q: item.q,
+      q: activeQ,
       options: shuffledOptions,
       answer: newCorrectIndex
     };
@@ -1422,21 +1459,57 @@ function startQuiz() {
 }
 
 function renderQuizQuestion() {
+  if ('speechSynthesis' in window) window.speechSynthesis.cancel();
+
   const qData = activeQuizQuestions[currentQuizIndex];
   quizStep.textContent = `${currentQuizIndex + 1}/${activeQuizQuestions.length}`;
-  quizQuestionText.textContent = qData.q; 
+
+  // Render teks pertanyaan + tombol speaker pembaca soal
+  quizQuestionText.innerHTML = '';
+  const btnSpeakQ = document.createElement('button');
+  btnSpeakQ.type = 'button';
+  btnSpeakQ.className = 'btn-quiz-speak';
+  btnSpeakQ.textContent = '🔊';
+  btnSpeakQ.title = 'Dengarkan Pertanyaan';
+  btnSpeakQ.onclick = () => speakQuizText(qData.q, btnSpeakQ);
+
+  const qLabel = document.createElement('span');
+  qLabel.className = 'quiz-question-label';
+  qLabel.textContent = qData.q;
+
+  quizQuestionText.appendChild(btnSpeakQ);
+  quizQuestionText.appendChild(qLabel);
+
+  // Render daftar pilihan jawaban + tombol speaker pada setiap opsi
   quizOptions.innerHTML = '';
 
   qData.options.forEach((optText, idx) => {
     const btn = document.createElement('button'); 
     btn.className = 'quiz-opt-btn';
-    btn.innerHTML = `<span style="opacity: 0.6; font-weight: 800;">${String.fromCharCode(65 + idx)}.</span> ${optText}`;
+
+    const optContent = document.createElement('span');
+    optContent.className = 'quiz-opt-content';
+    optContent.innerHTML = `<span style="opacity: 0.6; font-weight: 800;">${String.fromCharCode(65 + idx)}.</span> <span>${optText}</span>`;
+
+    const btnSpeakOpt = document.createElement('button');
+    btnSpeakOpt.type = 'button';
+    btnSpeakOpt.className = 'btn-quiz-speak opt-speak';
+    btnSpeakOpt.textContent = '🔊';
+    btnSpeakOpt.title = 'Dengarkan Pilihan Jawaban';
+    btnSpeakOpt.onclick = (e) => {
+      e.stopPropagation();
+      speakQuizText(optText, btnSpeakOpt);
+    };
+
+    btn.appendChild(optContent);
+    btn.appendChild(btnSpeakOpt);
     btn.onclick = () => checkQuizAnswer(idx, qData.answer, btn); 
     quizOptions.appendChild(btn);
   });
 }
 
 function checkQuizAnswer(selectedIdx, correctIdx, btnElement) {
+  if ('speechSynthesis' in window) window.speechSynthesis.cancel();
   const allOptButtons = quizOptions.querySelectorAll('.quiz-opt-btn');
   allOptButtons.forEach(b => b.style.pointerEvents = 'none');
   const pointsPerQuestion = 100 / activeQuizQuestions.length;
@@ -1463,6 +1536,7 @@ function checkQuizAnswer(selectedIdx, correctIdx, btnElement) {
 }
 
 function showQuizResult() {
+  if ('speechSynthesis' in window) window.speechSynthesis.cancel();
   quizQuestionBox.style.display = 'none'; 
   quizResult.style.display = 'flex';
 
